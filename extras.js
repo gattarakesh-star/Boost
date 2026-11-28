@@ -269,6 +269,12 @@
     renderNews(d.news);
   }
 
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
   function renderReviews(list) {
     var box = document.getElementById("reviewList");
     if (!box) return;
