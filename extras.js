@@ -296,8 +296,15 @@
     return r.json();
   }
 
+  function apply(d) {
+    if (!d) return;
+    renderStats(d);
+    if (Array.isArray(d.reviews)) renderReviews(d.reviews);
+    try { sessionStorage.setItem("nc.stats", JSON.stringify({ views: d.views, viewers: d.viewers, news: d.news })); } catch (e) {}
+  }
+
   async function refresh() {
-    try { var d = await fetch(API, { cache: "no-store" }).then(function (r) { return r.json(); }); renderStats(d); renderReviews(d.reviews || []); } catch (e) {}
+    try { apply(await fetch(API, { cache: "no-store" }).then(function (r) { return r.json(); })); } catch (e) {}
   }
 
   // The admin editor announces changes here so the bar updates without a reload.
@@ -305,9 +312,16 @@
     fetch(API, { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (d) { renderNews(d.news); }).catch(function () {});
   });
 
+  // Last known numbers paint instantly while the first request is in flight.
+  try {
+    var cached = JSON.parse(sessionStorage.getItem("nc.stats") || "null");
+    if (cached) renderStats(cached);
+  } catch (e) {}
+
   // Always announce a view on load; the server dedupes one view per browser per IST day.
-  post("view").then(refresh).catch(refresh);
-  setInterval(function () { if (!document.hidden) { post("ping").catch(function () {}); refresh(); } }, 20000);
+  // The POST itself returns stats + reviews + news, so no second GET is needed.
+  post("view").then(apply).catch(refresh);
+  setInterval(function () { if (!document.hidden) { post("ping").then(apply).catch(function () {}); } }, 20000);
 
   var form = document.getElementById("reviewForm");
   if (form) form.addEventListener("submit", async function (e) {
