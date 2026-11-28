@@ -146,12 +146,21 @@ async function stats() {
   }
 }
 
+// One payload for stats + reviews + news, so the browser needs a single request.
+async function snapshot() {
+  const s = await stats()
+  const [list, news] = await Promise.all([reviewList(), readNews()])
+  return Object.assign({}, s, { reviews: list, news: news })
+}
+
 export async function GET(request) {
   try {
     const type = new URL(request.url).searchParams.get('type') || 'all'
-    const [list, news] = await Promise.all([reviewList(), readNews()])
-    if (type === 'reviews') return json({ reviews: list, news: news })
-    return json(Object.assign({}, await stats(), { reviews: list, news: news }))
+    if (type === 'reviews') {
+      const [list, news] = await Promise.all([reviewList(), readNews()])
+      return json({ reviews: list, news: news })
+    }
+    return json(await snapshot())
   } catch (e) {
     return json({ views: 0, viewers: 0, reviews: [], news: { text: '', ts: 0, on: true }, error: 'stats unavailable' }, 502)
   }
@@ -180,7 +189,7 @@ export async function POST(request) {
         headers: { Prefer: 'resolution=merge-duplicates' },
         body: JSON.stringify({ vid: id, village: village, ts: new Date().toISOString() }),
       })
-      return json(await stats())
+      return json(await snapshot())
     }
 
     if (body.action === 'review') {
