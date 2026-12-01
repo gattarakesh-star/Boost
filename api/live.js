@@ -106,14 +106,14 @@ function hhmmToMin(hhmm) {
 }
 
 // A trip is polled while running: 10 min before its scheduled start until
-// 40 min after its scheduled end (buses routinely run 15-30+ min late).
+// 90 min after its scheduled end (late buses should stay visible).
 function isTripActive(tripId) {
   const t = TIMETABLE[tripId]
   if (!t) return false
   const now = nowIST()
   const mins = now.getUTCHours() * 60 + now.getUTCMinutes()
   const start = hhmmToMin(t[0]) - 10
-  const end = hhmmToMin(t[1]) + 40
+  const end = hhmmToMin(t[1]) + 90
   return mins >= start && mins <= end
 }
 
