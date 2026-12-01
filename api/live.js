@@ -1,9 +1,44 @@
 // Live buses on the Narsipatnam <-> Chodavaram route only (Vercel Function).
+// Primary source: reclaim.city GTFS-RT feed.
+// Backup: official APSRTC VTS API (same backend the APSRTC Live Track app uses)
+//         queried per-trip for active services, only when the primary is empty.
 const FEED = 'https://maps.reclaim.city/apsrtc/rt/vehicle_positions.json'
 const FRESH_MS = 10000
 
+// Official APSRTC UTS-VTS API (used by apsrtclivetrack.com web app).
+const VTS_BASE = 'https://utsappapicached01.apsrtconline.in/uts-vts-api'
+const VTS_HEADERS = {
+  'content-type': 'application/json',
+  authorization: 'Bearer abhibus',
+  'x-api-key': '53693855434468454E714A596D44457A586975414F573833334833596A584D3333735938444A69357131303D',
+  origin: 'https://www.apsrtclivetrack.com',
+  referer: 'https://www.apsrtclivetrack.com/',
+  'user-agent': 'Mozilla/5.0',
+}
+
 const TRIPS = ["GA63_1_NARSIPATNAM","GA33_8_NARSIPATNAM","GA11_1_NARSIPATNAM","GA32_8_NARSIPATNAM","GE11_1_NARSIPATNAM","GA83_8_NARSIPATNAM","GA91_1_NARSIPATNAM","GA63_2_NARSIPATNAM","GA24_1_NARSIPATNAM","GA11_2_NARSIPATNAM","GA33_1_NARSIPATNAM","GA32_1_NARSIPATNAM","GE11_2_NARSIPATNAM","GA83_1_NARSIPATNAM","GA91_2_NARSIPATNAM","GA81_3_NARSIPATNAM","GA24_2_NARSIPATNAM","GA63_3_NARSIPATNAM","GA33_2_NARSIPATNAM","GA11_3_NARSIPATNAM","BUS1_5_NARSIPATNAM","GA32_2_NARSIPATNAM","GE11_3_NARSIPATNAM","GA83_2_NARSIPATNAM","BUS6_7_NARSIPATNAM","GA91_3_NARSIPATNAM","GA81_4_NARSIPATNAM","GA24_3_NARSIPATNAM","GA63_4_NARSIPATNAM","GA33_3_NARSIPATNAM","GA11_4_NARSIPATNAM","BUS5_7_NARSIPATNAM","BUS1_6_NARSIPATNAM","GA32_3_NARSIPATNAM","GE11_4_NARSIPATNAM","BUS6_8_NARSIPATNAM","GA83_3_NARSIPATNAM","GA91_4_NARSIPATNAM","GA81_5_NARSIPATNAM","GA24_4_NARSIPATNAM","BUS5_8_NARSIPATNAM","GA63_5_NARSIPATNAM","GA33_4_NARSIPATNAM","GA11_5_NARSIPATNAM","GA32_4_NARSIPATNAM","GA83_4_NARSIPATNAM","GE11_5_NARSIPATNAM","GA81_6_NARSIPATNAM","GA91_5_NARSIPATNAM","GA63_6_NARSIPATNAM","GA24_5_NARSIPATNAM","GA11_6_NARSIPATNAM","GA33_5_NARSIPATNAM","GA32_5_NARSIPATNAM","GE11_6_NARSIPATNAM","GA83_5_NARSIPATNAM","GA91_6_NARSIPATNAM","FG11_3_NARSIPATNAM","GA24_6_NARSIPATNAM","GA33_6_NARSIPATNAM","GA63_7_NARSIPATNAM","GA32_6_NARSIPATNAM","GE11_7_NARSIPATNAM","GA83_6_NARSIPATNAM","GA11_9_NARSIPATNAM","FG11_4_NARSIPATNAM","GA91_7_NARSIPATNAM","GA63_8_NARSIPATNAM","GA33_7_NARSIPATNAM","GA11_10_NARSIPATNAM","GA32_7_NARSIPATNAM","GE11_8_NARSIPATNAM","GA83_7_NARSIPATNAM","GA91_8_NARSIPATNAM"]
 const tripIds = new Set(TRIPS)
+
+// Trip timetable (first & last stop times) used by the backup to poll only
+// currently-running services. Values mirror route.json.
+// "GA63_1_NARSIPATNAM": ["05:10", "06:35"], ...
+const TIMETABLE = {
+GA63_1_NARSIPATNAM:["05:10","06:35"],GA33_8_NARSIPATNAM:["05:30","06:55"],GA11_1_NARSIPATNAM:["05:40","07:05"],GA32_8_NARSIPATNAM:["06:00","07:25"],GE11_1_NARSIPATNAM:["06:10","07:35"],GA83_8_NARSIPATNAM:["06:30","07:55"],GA91_1_NARSIPATNAM:["06:40","08:05"],GA63_2_NARSIPATNAM:["07:00","08:25"],GA24_1_NARSIPATNAM:["07:05","08:30"],GA11_2_NARSIPATNAM:["07:30","08:55"],GA33_1_NARSIPATNAM:["07:30","08:55"],GA32_1_NARSIPATNAM:["07:55","09:20"],GE11_2_NARSIPATNAM:["08:00","09:25"],GA83_1_NARSIPATNAM:["08:20","09:45"],GA91_2_NARSIPATNAM:["08:25","09:50"],GA81_3_NARSIPATNAM:["08:45","10:10"],GA63_3_NARSIPATNAM:["09:00","10:25"],GA24_2_NARSIPATNAM:["09:00","10:25"],GA33_2_NARSIPATNAM:["09:10","10:35"],GA32_2_NARSIPATNAM:["09:25","10:50"],GE11_3_NARSIPATNAM:["09:30","10:55"],GA83_2_NARSIPATNAM:["09:40","11:05"],GA11_3_NARSIPATNAM:["09:45","11:10"],GA24_3_NARSIPATNAM:["10:05","11:30"],GA33_3_NARSIPATNAM:["10:20","11:45"],GA63_4_NARSIPATNAM:["10:40","12:05"],GA91_3_NARSIPATNAM:["10:50","12:15"],GA81_4_NARSIPATNAM:["11:05","12:30"],GE11_4_NARSIPATNAM:["11:10","12:35"],GA32_3_NARSIPATNAM:["11:15","12:40"],GA24_4_NARSIPATNAM:["11:30","12:55"],GA83_3_NARSIPATNAM:["11:40","13:05"],BUS5_8_NARSIPATNAM:["11:40","13:05"],GA11_4_NARSIPATNAM:["12:00","13:25"],GA63_5_NARSIPATNAM:["12:10","13:35"],GA91_4_NARSIPATNAM:["12:15","13:40"],GA81_5_NARSIPATNAM:["12:20","13:45"],GA33_4_NARSIPATNAM:["12:30","13:55"],GA32_4_NARSIPATNAM:["12:40","14:05"],BUS6_8_NARSIPATNAM:["12:40","14:05"],GA24_5_NARSIPATNAM:["12:45","14:10"],GE11_5_NARSIPATNAM:["13:10","14:35"],GA83_4_NARSIPATNAM:["13:15","14:40"],GA11_5_NARSIPATNAM:["13:30","14:55"],GA91_5_NARSIPATNAM:["13:40","15:05"],GA63_6_NARSIPATNAM:["14:00","15:25"],GA33_5_NARSIPATNAM:["14:10","15:35"],GA81_6_NARSIPATNAM:["14:15","15:40"],GA32_5_NARSIPATNAM:["14:30","15:55"],GA24_6_NARSIPATNAM:["14:35","16:00"],GE11_6_NARSIPATNAM:["15:00","16:25"],GA83_5_NARSIPATNAM:["15:05","16:30"],GA11_6_NARSIPATNAM:["15:10","16:35"],GA91_6_NARSIPATNAM:["15:20","16:45"],BUS5_7_NARSIPATNAM:["15:20","16:45"],GA63_7_NARSIPATNAM:["15:30","16:55"],FG11_3_NARSIPATNAM:["15:45","17:10"],GA33_6_NARSIPATNAM:["16:00","17:25"],GA91_7_NARSIPATNAM:["16:00","17:25"],GA24_7_NARSIPATNAM:["16:10","17:35"],GA32_6_NARSIPATNAM:["16:10","17:35"],GE11_7_NARSIPATNAM:["16:20","17:45"],GA83_6_NARSIPATNAM:["16:35","18:00"],BUS6_7_NARSIPATNAM:["16:45","18:10"],GA63_8_NARSIPATNAM:["17:00","18:25"],FG11_4_NARSIPATNAM:["17:10","18:35"],GA33_7_NARSIPATNAM:["17:20","18:45"],GA91_8_NARSIPATNAM:["17:30","18:55"],GA32_7_NARSIPATNAM:["17:40","19:05"],GE11_8_NARSIPATNAM:["18:00","19:25"],GA83_7_NARSIPATNAM:["18:10","19:35"],BUS1_5_NARSIPATNAM:["18:40","20:05"],BUS1_6_NARSIPATNAM:["19:10","20:35"],GA11_9_NARSIPATNAM:["20:00","21:25"],GA11_10_NARSIPATNAM:["21:10","22:35"],
+}
+
+// Route stops in order, with coordinates + cumulative km (from route.json).
+// Used by the backup to place a bus on the road between two stops.
+const ROUTE = [
+  { id: '10341',  n: 'NARSIPATNAM',        lat: 17.66326, lon: 82.61621, km: 0 },
+  { id: '232363', n: 'CHETTUPALLE',       lat: 17.68172, lon: 82.64831, km: 7 },
+  { id: '235210', n: 'ROLUGUNTA',         lat: 17.71469, lon: 82.66868, km: 13 },
+  { id: '244110', n: 'KOTHAKOTA',         lat: 17.75059, lon: 82.69688, km: 21 },
+  { id: '229472', n: 'T ARJAPURAM',       lat: 17.76796, lon: 82.74168, km: 28 },
+  { id: '23422',  n: 'RAVIKAMATAM',       lat: 17.79323, lon: 82.80229, km: 87 },
+  { id: '238004', n: 'LOPUDI-SINGAVARAM', lat: 17.82034, lon: 82.83972, km: 92 },
+  { id: '23385',  n: 'VADDADI',           lat: 17.85091, lon: 82.86818, km: 102 },
+  { id: '225902', n: 'CHODAVARAM',        lat: 17.82693, lon: 82.93507, km: 116 },
+]
 
 function onRoute(trip) {
   if (!trip) return false
@@ -36,8 +71,176 @@ async function load() {
       ts: Number(v.timestamp) || null,
     })
   }
-  
-return JSON.stringify({ feedTime: Number(d.header && d.header.timestamp) || null, buses })
+
+  // Primary feed empty -> switch to the official APSRTC VTS API.
+  if (!buses.length) {
+    try {
+      const fallback = await loadOfficial()
+      if (fallback.buses.length) {
+        return JSON.stringify({ feedTime: fallback.feedTime, source: 'official', buses: fallback.buses })
+      }
+    } catch (err) {
+      // Backup failed too; fall through to the empty primary payload below.
+    }
+  }
+
+  return JSON.stringify({ feedTime: Number(d.header && d.header.timestamp) || null, buses })
+}
+
+// ------------------------------------------------------------------
+// Official APSRTC VTS API backup
+// ------------------------------------------------------------------
+
+function nowIST() {
+  return new Date(Date.now() + 330 * 60000)
+}
+
+function pad2(n) {
+  return String(n).padStart(2, '0')
+}
+
+function hhmmToMin(hhmm) {
+  if (!hhmm) return NaN
+  const m = /^(\d{1,2}):(\d{2})/.exec(String(hhmm))
+  return m ? Number(m[1]) * 60 + Number(m[2]) : NaN
+}
+
+// A trip is polled while running: 10 min before its scheduled start until
+// 40 min after its scheduled end (buses routinely run 15-30+ min late).
+function isTripActive(tripId) {
+  const t = TIMETABLE[tripId]
+  if (!t) return false
+  const now = nowIST()
+  const mins = now.getUTCHours() * 60 + now.getUTCMinutes()
+  const start = hhmmToMin(t[0]) - 10
+  const end = hhmmToMin(t[1]) + 40
+  return mins >= start && mins <= end
+}
+
+function docIdFor(tripId) {
+  const d = nowIST()
+  const date = pad2(d.getUTCDate()) + pad2(d.getUTCMonth() + 1) + d.getUTCFullYear()
+  return date + '_' + tripId
+}
+
+function distKm(a, b) {
+  const rad = Math.PI / 180
+  const dLat = (b.lat - a.lat) * rad
+  const dLon = (b.lon - a.lon) * rad
+  const s = Math.sin(dLat / 2) ** 2 +
+    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLon / 2) ** 2
+  return 6371 * 2 * Math.asin(Math.sqrt(s))
+}
+
+function bearingDeg(a, b) {
+  const rad = Math.PI / 180
+  const y = Math.sin((b.lon - a.lon) * rad) * Math.cos(b.lat * rad)
+  const x = Math.cos(a.lat * rad) * Math.sin(b.lat * rad) -
+    Math.sin(a.lat * rad) * Math.cos(b.lat * rad) * Math.cos((b.lon - a.lon) * rad)
+  return (Math.atan2(y, x) / rad + 360) % 360
+}
+
+// Map an APSRTC placeId (stop) to its index on the route, -1 if unknown.
+function stopIndex(placeId) {
+  const s = String(placeId || '')
+  return ROUTE.findIndex(function (r) { return r.id === s })
+}
+
+async function fetchTripDoc(docId) {
+  const res = await fetch(VTS_BASE + '/servicewaypointdetails/bydocid', {
+    method: 'POST',
+    headers: VTS_HEADERS,
+    body: JSON.stringify({ docId }),
+    signal: AbortSignal.timeout(8000),
+  })
+  if (!res.ok) throw new Error('vts ' + res.status)
+  const d = await res.json()
+  return (d && (d.data || d.waypoints)) || null
+}
+
+// Turn the official API's per-stop arrival data into reclaim.city-shaped buses.
+function busFromTrip(tripId, stops, feedTime) {
+  if (!Array.isArray(stops) || !stops.length) return null
+
+  const seq = stops
+    .map(function (s) { return { s, i: stopIndex(s.placeId || s.wayPointId || s.linkId) } })
+    .sort(function (a, b) { return (a.s.seqNo || 0) - (b.s.seqNo || 0) })
+
+  // Which stops have been reached (have a live arrival time)?
+  let lastIdx = -1
+  for (let k = 0; k < seq.length; k++) {
+    if (seq[k].s.vtsArrivalTime) lastIdx = k
+  }
+  // Not started (no live arrivals) or no route matches -> not currently running.
+  if (lastIdx < 0) return null
+
+  const reached = seq[lastIdx]
+  const from = ROUTE[reached.i]
+
+  // Next stop with a known route position.
+  let next = null
+  for (let k = lastIdx + 1; k < seq.length; k++) {
+    const i = seq[k].i
+    if (i >= 0) { next = { stop: ROUTE[i], s: seq[k].s }; break }
+  }
+
+  if (!from || !next) return null
+
+  // Progress: reached-stop schedule time -> next-stop schedule time (or now).
+  const depMin = hhmmToMin(reached.s.scheduleDepTime || reached.s.scheduleArrTime)
+  let progress = 0
+  if (Number.isFinite(depMin)) {
+    const now = nowIST()
+    const mins = now.getUTCHours() * 60 + now.getUTCMinutes()
+    const arrMin = hhmmToMin(next.s.scheduleArrTime)
+    let span = Number.isFinite(arrMin) ? arrMin - depMin : 15
+    if (span <= 0) span = 15
+    progress = Math.max(0, Math.min(1, (mins - depMin) / span))
+  }
+
+  const lat = from.lat + (next.stop.lat - from.lat) * progress
+  const lon = from.lon + (next.stop.lon - from.lon) * progress
+
+  // Speed from the last reached stop to now.
+  const arrMin = hhmmToMin(reached.s.vtsArrivalTime)
+  let kmh = null
+  if (Number.isFinite(arrMin)) {
+    const now = nowIST()
+    const mins = now.getUTCHours() * 60 + now.getUTCMinutes()
+    const km = distKm(from, { lat, lon })
+    const dt = Math.max(1, mins - arrMin)
+    kmh = Math.min(90, Math.round((km / dt) * 60))
+  }
+
+  return {
+    trip: tripId,
+    date: null,
+    bus: null,
+    lat: Number(lat.toFixed(5)),
+    lon: Number(lon.toFixed(5)),
+    kmh,
+    bearing: Math.round(bearingDeg(from, next.stop)),
+    ts: feedTime,
+  }
+}
+
+async function loadOfficial() {
+  const active = TRIPS.filter(isTripActive).slice(0, 8)
+  const feedTime = Math.floor(Date.now() / 1000)
+
+  const results = await Promise.all(
+    active.map(async function (tripId) {
+      try {
+        const stops = await fetchTripDoc(docIdFor(tripId))
+        return busFromTrip(tripId, stops, feedTime)
+      } catch (e) {
+        return null
+      }
+    })
+  )
+
+  const buses = results.filter(Boolean)
+  return { feedTime, buses }
 }
 
 function json(body, status, extra = {}) {
