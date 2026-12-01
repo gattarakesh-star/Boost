@@ -239,8 +239,26 @@ async function loadOfficial() {
     })
   )
 
-  const buses = results.filter(Boolean)
+  const buses = results.filter(function (b) {
+    return b && !isStale(b.trip, b.lat, b.lon)
+  })
   return { feedTime, buses }
+}
+
+// Stale ("ghost") bus filter: if a trip keeps reporting the same position
+// for too long (frozen GPS / finished but still pinging in the APSRTC app),
+// skip it. When it moves again, it reappears automatically.
+const STALE_MS = 15 * 60000
+const staleSeen = new Map()
+
+function isStale(tripId, lat, lon) {
+  const now = Date.now()
+  const prev = staleSeen.get(tripId)
+  if (prev && distKm(prev, { lat, lon }) < 0.2) {
+    return now - prev.t > STALE_MS   // same spot for 15+ min -> ghost
+  }
+  staleSeen.set(tripId, { lat, lon, t: now })  // moved -> reset timer
+  return false
 }
 
 function json(body, status, extra = {}) {
