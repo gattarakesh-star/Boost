@@ -214,7 +214,8 @@ function busFromTrip(tripId, stops, feedTime) {
   if (!from || !next) return null
 
   // Progress between last VTS-arrived stop and the next known stop.
-  // Clamp at 1 so we don't guess past unreported stops (avoids wrong-side placement).
+  // If the next stop hasn't been reported yet, never place the bus AT it —
+  // cap progress short so it shows between stops instead of at the wrong one.
   const now = nowIST()
   const mins = now.getUTCHours() * 60 + now.getUTCMinutes()
   const curFrom = from
@@ -224,6 +225,7 @@ function busFromTrip(tripId, stops, feedTime) {
   let span = Number.isFinite(arrMinNext) && Number.isFinite(depMin) ? arrMinNext - depMin : 15
   if (span <= 0) span = 15
   let progress = Number.isFinite(depMin) ? (mins - depMin) / span : 0
+  if (!next.s.vtsArrivalTime) progress = Math.min(progress, 0.7)
   progress = Math.max(0, Math.min(1, progress))
 
   const lat = curFrom.lat + (curNext.stop.lat - curFrom.lat) * progress
