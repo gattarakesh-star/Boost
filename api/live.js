@@ -51,40 +51,59 @@ let cache = null
 let inflight = null
 
 async function load() {
-  const res = await fetch(FEED, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(12000) })
-  if (!res.ok) throw new Error('feed ' + res.status)
-  const d = await res.json()
+  let feedTime = null
+  let primaryOk = false
   const buses = []
-  for (const e of d.entity || []) {
-    const v = e.vehicle
-    if (!v || !onRoute(v.trip)) continue
-    const p = v.position || {}
-    if (typeof p.latitude !== 'number' || typeof p.longitude !== 'number') continue
-    buses.push({
-      trip: v.trip.tripId,
-      date: v.trip.startDate || null,
-      bus: (v.vehicle && (v.vehicle.label || v.vehicle.licensePlate)) || null,
-      lat: p.latitude,
-      lon: p.longitude,
-      kmh: typeof p.speed === 'number' ? Math.round(p.speed * 3.6) : null,
-      bearing: typeof p.bearing === 'number' ? Math.round(p.bearing) : null,
-      ts: Number(v.timestamp) || null,
-    })
+
+  try {
+    const res = await fetch(FEED, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(12000) })
+    if (!res.ok) throw new Error('feed ' + res.status)
+    const d = await res.json()
+    primaryOk = true
+    feedTime = Number(d.header && d.header.timestamp) || null
+    for (const e of d.entity || []) {
+      const v = e.vehicle
+      if (!v || !onRoute(v.trip)) continue
+      const p = v.position || {}
+      if (typeof p.latitude !== 'number' || typeof p.longitude !== 'number') continue
+      buses.push({
+        trip: v.trip.tripId,
+        date: v.trip.startDate || null,
+        bus: (v.vehicle && (v.vehicle.label || v.vehicle.licensePlate)) || null,
+        lat: p.latitude,
+        lon: p.longitude,
+        kmh: typeof p.speed === 'number' ? Math.round(p.speed * 3.6) : null,
+        bearing: typeof p.bearing === 'number' ? Math.round(p.bearing) : null,
+        ts: Number(v.timestamp) || null,
+      })
+    }
+  } catch (err) {
+    // Primary feed down -> the official API below can still fill in.
   }
 
-  // Primary feed empty -> switch to the official APSRTC VTS API.
-  if (!buses.length) {
+  // Fill in ACTIVE route trips the primary feed is NOT showing (e.g. GA11-3,
+  // whose GPS never reaches the reclaim.city feed). Runs even when the primary
+  // feed has other buses, instead of only when it is completely empty.
+  const activeNow = TRIPS.filter(isTripActive)
+  const seen = new Set(buses.map(function (b) { return b.trip }))
+  const missing = activeNow.filter(function (t) { return !seen.has(t) })
+
+  if (missing.length) {
     try {
-      const fallback = await loadOfficial()
+      const fallback = await loadOfficial(missing)
       if (fallback.buses.length) {
-        return JSON.stringify({ feedTime: fallback.feedTime, source: 'official', buses: fallback.buses })
+        if (!primaryOk && !buses.length) {
+          return JSON.stringify({ feedTime: fallback.feedTime, source: 'official', buses: fallback.buses })
+        }
+        buses.push.apply(buses, fallback.buses)
       }
     } catch (err) {
-      // Backup failed too; fall through to the empty primary payload below.
+      // Backup failed; keep whatever the primary feed gave us.
     }
   }
 
-  return JSON.stringify({ feedTime: Number(d.header && d.header.timestamp) || null, buses })
+  if (!primaryOk && !buses.length) throw new Error('feeds unavailable')
+  return JSON.stringify({ feedTime, buses })
 }
 
 // ------------------------------------------------------------------
@@ -109,7 +128,9 @@ function hhmmToMin(hhmm) {
     }
   }
   const s = String(hhmm).trim()
-  const m = /^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i.exec(s)
+  // Accepts "09:45", "09:45:00", "09:45 AM", "9:45PM" and ISO "2026-12-04T09:45:00".
+  let m = /^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)?$/i.exec(s)
+  if (!m) m = /T(\d{1,2}):(\d{2})/i.exec(s)
   if (!m) return NaN
   let h = Number(m[1])
   const min = Number(m[2])
@@ -207,7 +228,8 @@ function busFromTrip(tripId, stops, feedTime) {
     const now = nowIST()
     const mins = now.getUTCHours() * 60 + now.getUTCMinutes()
     const arrMin = hhmmToMin(next.s.scheduleArrTime)
-    let span = Number.isFinite(arrMin) ? arrMin - depMin : 15
+
+let span = Number.isFinite(arrMin) ? arrMin - depMin : 15
     if (span <= 0) span = 15
     progress = Math.max(0, Math.min(1, (mins - depMin) / span))
   }
@@ -238,11 +260,12 @@ function busFromTrip(tripId, stops, feedTime) {
   }
 }
 
-async function loadOfficial() {
-  // Poll all currently-active trips. The old slice(0,8) dropped buses when
-  // many trips were in the +90 min late window at once.
+async function loadOfficial(only) {
+  // Poll the given trips (or all currently-active ones). Interpolated
+  // positions move slowly, so give them a longer ghost window below.
   const mins = (function(){ const n=nowIST(); return n.getUTCHours()*60+n.getUTCMinutes() })()
-  const active = TRIPS.filter(isTripActive).sort(function(a,b){
+  const pool = (only && only.length) ? only : TRIPS.filter(isTripActive)
+  const active = pool.slice().sort(function(a,b){
     const ta=TIMETABLE[a], tb=TIMETABLE[b]
     const ma=(hhmmToMin(ta[0])+hhmmToMin(ta[1]))/2
     const mb=(hhmmToMin(tb[0])+hhmmToMin(tb[1]))/2
@@ -262,7 +285,7 @@ async function loadOfficial() {
   )
 
   const buses = results.filter(function (b) {
-    return b && !isStale(b.trip, b.lat, b.lon)
+    return b && !isStale(b.trip, b.lat, b.lon, STALE_OFFICIAL_MS)
   })
   return { feedTime, buses }
 }
@@ -271,13 +294,17 @@ async function loadOfficial() {
 // for too long (frozen GPS / finished but still pinging in the APSRTC app),
 // skip it. When it moves again, it reappears automatically.
 const STALE_MS = 15 * 60000
+// Interpolated (official-API) positions move slowly between stops, so they
+// need a longer window before being treated as ghosts.
+const STALE_OFFICIAL_MS = 35 * 60000
 const staleSeen = new Map()
 
-function isStale(tripId, lat, lon) {
+function isStale(tripId, lat, lon, staleMs) {
+  const limit = staleMs || STALE_MS
   const now = Date.now()
   const prev = staleSeen.get(tripId)
   if (prev && distKm(prev, { lat, lon }) < 0.2) {
-    return now - prev.t > STALE_MS   // same spot for 15+ min -> ghost
+    return now - prev.t > limit   // same spot too long -> ghost
   }
   staleSeen.set(tripId, { lat, lon, t: now })  // moved -> reset timer
   return false
