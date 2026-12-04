@@ -225,7 +225,7 @@ function busFromTrip(tripId, stops, feedTime) {
   let span = Number.isFinite(arrMinNext) && Number.isFinite(depMin) ? arrMinNext - depMin : 15
   if (span <= 0) span = 15
   let progress = Number.isFinite(depMin) ? (mins - depMin) / span : 0
-  if (!next.s.vtsArrivalTime) progress = Math.min(progress, 0.7)
+  if (!next.s.vtsArrivalTime) progress = Math.min(progress, 0.95)   // keep moving toward next stop until arrival confirmed
   progress = Math.max(0, Math.min(1, progress))
 
   const lat = curFrom.lat + (curNext.stop.lat - curFrom.lat) * progress
