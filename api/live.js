@@ -51,40 +51,52 @@ let cache = null
 let inflight = null
 
 async function load() {
-  const res = await fetch(FEED, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(12000) })
-  if (!res.ok) throw new Error('feed ' + res.status)
-  const d = await res.json()
-  const buses = []
-  for (const e of d.entity || []) {
-    const v = e.vehicle
-    if (!v || !onRoute(v.trip)) continue
-    const p = v.position || {}
-    if (typeof p.latitude !== 'number' || typeof p.longitude !== 'number') continue
-    buses.push({
-      trip: v.trip.tripId,
-      date: v.trip.startDate || null,
-      bus: (v.vehicle && (v.vehicle.label || v.vehicle.licensePlate)) || null,
-      lat: p.latitude,
-      lon: p.longitude,
-      kmh: typeof p.speed === 'number' ? Math.round(p.speed * 3.6) : null,
-      bearing: typeof p.bearing === 'number' ? Math.round(p.bearing) : null,
-      ts: Number(v.timestamp) || null,
-    })
-  }
-
-  // Primary feed empty -> switch to the official APSRTC VTS API.
-  if (!buses.length) {
-    try {
-      const fallback = await loadOfficial()
-      if (fallback.buses.length) {
-        return JSON.stringify({ feedTime: fallback.feedTime, source: 'official', buses: fallback.buses })
+  const [primary, official] = await Promise.all([
+    (async function () {
+      try {
+        const res = await fetch(FEED, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(12000) })
+        if (!res.ok) throw new Error('feed ' + res.status)
+        const d = await res.json()
+        const buses = []
+        for (const e of d.entity || []) {
+          const v = e.vehicle
+          if (!v || !onRoute(v.trip)) continue
+          const p = v.position || {}
+          if (typeof p.latitude !== 'number' || typeof p.longitude !== 'number') continue
+          buses.push({
+            trip: v.trip.tripId,
+            date: v.trip.startDate || null,
+            bus: (v.vehicle && (v.vehicle.label || v.vehicle.licensePlate)) || null,
+            lat: p.latitude,
+            lon: p.longitude,
+            kmh: typeof p.speed === 'number' ? Math.round(p.speed * 3.6) : null,
+            bearing: typeof p.bearing === 'number' ? Math.round(p.bearing) : null,
+            ts: Number(v.timestamp) || null,
+          })
+        }
+        return { feedTime: Number(d.header && d.header.timestamp) || null, buses }
+      } catch (e) {
+        return { feedTime: null, buses: [] }
       }
-    } catch (err) {
-      // Backup failed too; fall through to the empty primary payload below.
-    }
-  }
+    })(),
+    loadOfficial().catch(function () { return { feedTime: Math.floor(Date.now() / 1000), buses: [] } }),
+  ])
 
-  return JSON.stringify({ feedTime: Number(d.header && d.header.timestamp) || null, buses })
+  // Merge: reclaim.city primary + VTS-only buses. Dedupe by trip, prefer fresher.
+  const seen = new Map()
+  for (const b of primary.buses) seen.set(b.trip, b)
+  for (const b of official.buses) {
+    const prev = seen.get(b.trip)
+    if (!prev || (Number(b.ts) || 0) > (Number(prev.ts) || 0)) seen.set(b.trip, b)
+  }
+  const buses = Array.from(seen.values()).filter(function (b) {
+    return b && !isStale(b.trip, b.lat, b.lon)
+  })
+  const feedTime = [primary.feedTime, official.feedTime].filter(Boolean).sort(function(a,b){return b-a})[0] || null
+  const source = primary.buses.length && official.buses.length ? 'merged'
+    : primary.buses.length ? 'reclaim'
+    : official.buses.length ? 'official' : 'none'
+  return JSON.stringify({ feedTime, source, buses })
 }
 
 // ------------------------------------------------------------------
