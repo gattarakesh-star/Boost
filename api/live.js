@@ -200,20 +200,38 @@ function busFromTrip(tripId, stops, feedTime) {
 
   if (!from || !next) return null
 
-  // Progress: reached-stop schedule time -> next-stop schedule time (or now).
-  const depMin = hhmmToMin(reached.s.scheduleDepTime || reached.s.scheduleArrTime)
+  // Progress: reached-stop schedule time -> next-stop schedule time.
+  // If VTS stop arrivals go stale, walk forward by schedule so the bus
+  // doesn't appear stuck at an old stop.
+  const now = nowIST()
+  const mins = now.getUTCHours() * 60 + now.getUTCMinutes()
+  let curFrom = from
+  let curNext = next
+  let curReached = reached
   let progress = 0
-  if (Number.isFinite(depMin)) {
-    const now = nowIST()
-    const mins = now.getUTCHours() * 60 + now.getUTCMinutes()
-    const arrMin = hhmmToMin(next.s.scheduleArrTime)
-    let span = Number.isFinite(arrMin) ? arrMin - depMin : 15
+  let advIdx = lastIdx
+  for (let step = 0; step < seq.length; step++) {
+    const depMin = hhmmToMin(curReached.s.scheduleDepTime || curReached.s.scheduleArrTime || curReached.s.vtsArrivalTime)
+    const arrMin = hhmmToMin(curNext.s.scheduleArrTime)
+    let span = Number.isFinite(arrMin) && Number.isFinite(depMin) ? arrMin - depMin : 15
     if (span <= 0) span = 15
-    progress = Math.max(0, Math.min(1, (mins - depMin) / span))
+    progress = Number.isFinite(depMin) ? (mins - depMin) / span : 0
+    if (progress < 1) break
+    // Advance to the next known route segment if schedule says we've passed it.
+    let nextK = -1
+    for (let k = advIdx + 2; k < seq.length; k++) {
+      if (seq[k].i >= 0) { nextK = k; break }
+    }
+    if (nextK < 0) { progress = 1; break }
+    advIdx++
+    curReached = seq[advIdx]
+    curFrom = ROUTE[curReached.i] || curFrom
+    curNext = { stop: ROUTE[seq[nextK].i], s: seq[nextK].s }
   }
+  progress = Math.max(0, Math.min(1, progress))
 
-  const lat = from.lat + (next.stop.lat - from.lat) * progress
-  const lon = from.lon + (next.stop.lon - from.lon) * progress
+  const lat = curFrom.lat + (curNext.stop.lat - curFrom.lat) * progress
+  const lon = curFrom.lon + (curNext.stop.lon - curFrom.lon) * progress
 
   // Speed from the last reached stop to now.
   const arrMin = hhmmToMin(reached.s.vtsArrivalTime)
@@ -221,7 +239,7 @@ function busFromTrip(tripId, stops, feedTime) {
   if (Number.isFinite(arrMin)) {
     const now = nowIST()
     const mins = now.getUTCHours() * 60 + now.getUTCMinutes()
-    const km = distKm(from, { lat, lon })
+    const km = distKm(curFrom, { lat, lon })
     const dt = Math.max(1, mins - arrMin)
     kmh = Math.min(90, Math.round((km / dt) * 60))
   }
@@ -233,7 +251,7 @@ function busFromTrip(tripId, stops, feedTime) {
     lat: Number(lat.toFixed(5)),
     lon: Number(lon.toFixed(5)),
     kmh,
-    bearing: Math.round(bearingDeg(from, next.stop)),
+    bearing: Math.round(bearingDeg(curFrom, curNext.stop)),
     ts: feedTime,
   }
 }
