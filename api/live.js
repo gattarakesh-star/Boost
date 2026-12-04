@@ -214,20 +214,25 @@ function busFromTrip(tripId, stops, feedTime) {
   if (!from || !next) return null
 
   // Progress between last VTS-arrived stop and the next known stop.
-  // If the next stop hasn't been reported yet, never place the bus AT it —
-  // cap progress short so it shows between stops instead of at the wrong one.
+  // Uses the actual VTS time (not scheduled) so late-running buses still move.
+  // Never places the bus AT the next stop until its arrival is confirmed.
   const now = nowIST()
   const mins = now.getUTCHours() * 60 + now.getUTCMinutes()
   const curFrom = from
   const curNext = next
-  const depMin = hhmmToMin(reached.s.scheduleDepTime || reached.s.scheduleArrTime || reached.s.vtsArrivalTime)
+
+  function epochToISTMin(ms) {
+    if (!Number.isFinite(ms)) return NaN
+    const d = new Date(ms + 330 * 60000)
+    return d.getUTCHours() * 60 + d.getUTCMinutes()
+  }
+
+  const depMin =
+    epochToISTMin(reached.s.vtsDepTime || reached.s.vtsArrivalTime) ||
+    hhmmToMin(reached.s.scheduleDepTime || reached.s.scheduleArrTime)
   const arrMinNext = hhmmToMin(next.s.scheduleArrTime)
   let span = Number.isFinite(arrMinNext) && Number.isFinite(depMin) ? arrMinNext - depMin : 15
   if (span <= 0) span = 15
-  // If the next stop's scheduled arrival has passed but VTS hasn't confirmed the
-  // bus reached it, we don't know where the bus is — don't guess past the last
-  // confirmed stop.
-  if (!next.s.vtsArrivalTime && Number.isFinite(arrMinNext) && mins > arrMinNext) return null
   let progress = Number.isFinite(depMin) ? (mins - depMin) / span : 0
   if (!next.s.vtsArrivalTime) progress = Math.min(progress, 0.95)   // keep moving toward next stop until arrival confirmed
   progress = Math.max(0, Math.min(1, progress))
