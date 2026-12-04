@@ -100,9 +100,23 @@ function pad2(n) {
 }
 
 function hhmmToMin(hhmm) {
-  if (!hhmm) return NaN
-  const m = /^(\d{1,2}):(\d{2})/.exec(String(hhmm))
-  return m ? Number(m[1]) * 60 + Number(m[2]) : NaN
+  if (hhmm == null || hhmm === '') return NaN
+  if (typeof hhmm === 'number' || /^\d{12,}$/.test(String(hhmm).trim())) {
+    const ms = Number(hhmm)
+    if (Number.isFinite(ms) && ms > 1e11) {
+      const d = new Date(ms + 330 * 60000)
+      return d.getUTCHours() * 60 + d.getUTCMinutes()
+    }
+  }
+  const s = String(hhmm).trim()
+  const m = /^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i.exec(s)
+  if (!m) return NaN
+  let h = Number(m[1])
+  const min = Number(m[2])
+  const ap = (m[3] || '').toUpperCase()
+  if (ap === 'AM') { if (h === 12) h = 0 }
+  else if (ap === 'PM') { if (h !== 12) h += 12 }
+  return h * 60 + min
 }
 
 // A trip is polled while running: 10 min before its scheduled start until
@@ -225,7 +239,15 @@ function busFromTrip(tripId, stops, feedTime) {
 }
 
 async function loadOfficial() {
-  const active = TRIPS.filter(isTripActive).slice(0, 8)
+  // Poll all currently-active trips. The old slice(0,8) dropped buses when
+  // many trips were in the +90 min late window at once.
+  const mins = (function(){ const n=nowIST(); return n.getUTCHours()*60+n.getUTCMinutes() })()
+  const active = TRIPS.filter(isTripActive).sort(function(a,b){
+    const ta=TIMETABLE[a], tb=TIMETABLE[b]
+    const ma=(hhmmToMin(ta[0])+hhmmToMin(ta[1]))/2
+    const mb=(hhmmToMin(tb[0])+hhmmToMin(tb[1]))/2
+    return Math.abs(ma-mins)-Math.abs(mb-mins)
+  }).slice(0, 30)
   const feedTime = Math.floor(Date.now() / 1000)
 
   const results = await Promise.all(
