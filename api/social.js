@@ -128,29 +128,35 @@ function countBy(list, getter) {
   return out
 }
 
-async function stats() {
-  const day = dayIST()
-  const [vrows, viewers, reviews] = await Promise.all([
-    getRows('nc_views?select=village&day=eq.' + day),
-    getRows('nc_viewers?select=village,ts'),
-    reviewList(),
-  ])
-  const t = Date.now()
-  const live = viewers.filter(function (v) { return t - Date.parse(v.ts) < TTL })
-  return {
-    views: vrows.length,
-    viewers: live.length,
-    reviews: reviews.length,
-    viewsByVillage: countBy(vrows, function (v) { return v.village }),
-    liveByVillage: countBy(live, function (v) { return v.village }),
-  }
-}
+let snapCache = null
+let snapInflight = null
+function clearSnap() { snapCache = null }
 
-// One payload for stats + reviews + news, so the browser needs a single request.
 async function snapshot() {
-  const s = await stats()
-  const [list, news] = await Promise.all([reviewList(), readNews()])
-  return Object.assign({}, s, { reviews: list, news: news })
+  if (snapCache && Date.now() - snapCache.at < 10000) return snapCache.body
+  if (snapInflight) return snapInflight
+  snapInflight = (async function () {
+    const day = dayIST()
+    const since = new Date(Date.now() - TTL).toISOString()
+    const [vrows, viewers, list, news] = await Promise.all([
+      getRows('nc_views?select=village&day=eq.' + day),
+      getRows('nc_viewers?select=village,ts&ts=gte.' + encodeURIComponent(since)),
+      reviewList(),
+      readNews(),
+    ])
+    const live = viewers.filter(function (v) { return Date.now() - Date.parse(v.ts) < TTL })
+    const body = {
+      views: vrows.length,
+      viewers: live.length,
+      reviews: list,
+      viewsByVillage: countBy(vrows, function (v) { return v.village }),
+      liveByVillage: countBy(live, function (v) { return v.village }),
+      news: news,
+    }
+    snapCache = { at: Date.now(), body }
+    return body
+  })().finally(function () { snapInflight = null })
+  return snapInflight
 }
 
 export async function GET(request) {
@@ -204,7 +210,7 @@ export async function POST(request) {
           name: name, body: text, rating: rating, ts: new Date().toISOString(),
         }),
       })
-      return json({ reviews: await reviewList() }, 201)
+      clearSnap(); return json({ reviews: await reviewList() }, 201)
     }
 
     if (body.action === 'set-news') {
@@ -215,14 +221,14 @@ export async function POST(request) {
       } catch (e) {
         return json({ error: 'Could not save news. Try again.' }, 500)
       }
-      return json({ news: { text: text, ts: Date.now() } })
+      clearSnap(); return json({ news: { text: text, ts: Date.now() } })
     }
 
     if (body.action === 'delete') {
       if (String(body.key || '') !== ADMIN_KEY) return json({ error: 'not allowed' }, 403)
       const id = String(body.reviewId || '')
       await sb('nc_reviews?id=eq.' + encodeURIComponent(id), { method: 'DELETE' })
-      return json({ reviews: await reviewList() })
+      clearSnap(); return json({ reviews: await reviewList() })
     }
 
     return json({ error: 'unknown action' }, 400)
