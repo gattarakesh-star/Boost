@@ -200,34 +200,17 @@ function busFromTrip(tripId, stops, feedTime) {
 
   if (!from || !next) return null
 
-  // Progress: reached-stop schedule time -> next-stop schedule time.
-  // If VTS stop arrivals go stale, walk forward by schedule so the bus
-  // doesn't appear stuck at an old stop.
+  // Progress between last VTS-arrived stop and the next known stop.
+  // Clamp at 1 so we don't guess past unreported stops (avoids wrong-side placement).
   const now = nowIST()
   const mins = now.getUTCHours() * 60 + now.getUTCMinutes()
-  let curFrom = from
-  let curNext = next
-  let curReached = reached
-  let progress = 0
-  let advIdx = lastIdx
-  for (let step = 0; step < seq.length; step++) {
-    const depMin = hhmmToMin(curReached.s.scheduleDepTime || curReached.s.scheduleArrTime || curReached.s.vtsArrivalTime)
-    const arrMin = hhmmToMin(curNext.s.scheduleArrTime)
-    let span = Number.isFinite(arrMin) && Number.isFinite(depMin) ? arrMin - depMin : 15
-    if (span <= 0) span = 15
-    progress = Number.isFinite(depMin) ? (mins - depMin) / span : 0
-    if (progress < 1) break
-    // Advance to the next known route segment if schedule says we've passed it.
-    let nextK = -1
-    for (let k = advIdx + 2; k < seq.length; k++) {
-      if (seq[k].i >= 0) { nextK = k; break }
-    }
-    if (nextK < 0) { progress = 1; break }
-    advIdx++
-    curReached = seq[advIdx]
-    curFrom = ROUTE[curReached.i] || curFrom
-    curNext = { stop: ROUTE[seq[nextK].i], s: seq[nextK].s }
-  }
+  const curFrom = from
+  const curNext = next
+  const depMin = hhmmToMin(reached.s.scheduleDepTime || reached.s.scheduleArrTime || reached.s.vtsArrivalTime)
+  const arrMinNext = hhmmToMin(next.s.scheduleArrTime)
+  let span = Number.isFinite(arrMinNext) && Number.isFinite(depMin) ? arrMinNext - depMin : 15
+  if (span <= 0) span = 15
+  let progress = Number.isFinite(depMin) ? (mins - depMin) / span : 0
   progress = Math.max(0, Math.min(1, progress))
 
   const lat = curFrom.lat + (curNext.stop.lat - curFrom.lat) * progress
