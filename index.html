@@ -282,7 +282,7 @@ function renderTimetable(mine,myK){
 }
 
 /* ---------- map ---------- */
-var map=null,busMarkers=[];
+var map=null,busMarkers=[],mapReady=false;
 function initMap(){
   if(!window.maplibregl){$("map").innerHTML='<p class="empty" style="padding:16px">Map could not load.</p>';return}
   map=new maplibregl.Map({
@@ -294,6 +294,7 @@ function initMap(){
   });
   map.addControl(new maplibregl.NavigationControl());
   map.on("load",function(){
+    mapReady=true;
     var css=getComputedStyle(document.documentElement);
     var busColor=css.getPropertyValue("--bus").trim()||"#0f7a52";
     map.addSource("route",{
@@ -320,8 +321,8 @@ function initMap(){
 }
 function renderMap(models){
   if(!map)return;
+  if(!mapReady){setTimeout(function(){renderMap(models);},500);return;}
   busMarkers.forEach(function(m){m.remove();});
-  busMarkers=[];
   busMarkers=[];
   models.forEach(function(m){
     if(m.arrived&&m.old)return;
