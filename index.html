@@ -293,32 +293,35 @@ function initMap(){
     scrollZoom:false
   });
   map.addControl(new maplibregl.NavigationControl());
-  var css=getComputedStyle(document.documentElement);
-  var busColor=css.getPropertyValue("--bus").trim()||"#0f7a52";
-  map.addSource("route",{
-    type:"geojson",
-    data:{type:"Feature",geometry:{type:"LineString",coordinates:R.shape.map(function(p){return [p.lon,p.lat];})}}
+  map.on("load",function(){
+    var css=getComputedStyle(document.documentElement);
+    var busColor=css.getPropertyValue("--bus").trim()||"#0f7a52";
+    map.addSource("route",{
+      type:"geojson",
+      data:{type:"Feature",geometry:{type:"LineString",coordinates:R.shape.map(function(p){return [p.lon,p.lat];})}}
+    });
+    map.addLayer({
+      id:"route-line",
+      type:"line",
+      source:"route",
+      paint:{"line-color":busColor,"line-width":4,"line-opacity":0.85}
+    });
+    R.stops.forEach(function(s){
+      var el=document.createElement("div");
+      el.style.width="10px";el.style.height="10px";el.style.borderRadius="50%";
+      el.style.background="#fff";el.style.border="2px solid #11241c";
+      var mkr=new maplibregl.Marker({element:el}).setLngLat([s.lon,s.lat]);
+      var popup=new maplibregl.Popup({offset:8}).setHTML("<b>"+esc(s.n)+"</b>");
+      mkr.setPopup(popup);
+      mkr.addTo(map);
+    });
+    map.fitBounds([[82.61621,17.66326],[82.93507,17.82693]],{padding:40});
   });
-  map.addLayer({
-    id:"route-line",
-    type:"line",
-    source:"route",
-    paint:{"line-color":busColor,"line-width":4,"line-opacity":0.85}
-  });
-  R.stops.forEach(function(s){
-    var el=document.createElement("div");
-    el.style.width="10px";el.style.height="10px";el.style.borderRadius="50%";
-    el.style.background="#fff";el.style.border="2px solid #11241c";
-    var mkr=new maplibregl.Marker({element:el}).setLngLat([s.lon,s.lat]);
-    var popup=new maplibregl.Popup({offset:8}).setHTML("<b>"+esc(s.n)+"</b>");
-    mkr.setPopup(popup);
-    mkr.addTo(map);
-  });
-  map.fitBounds([[82.61621,17.66326],[82.93507,17.82693]],{padding:40});
 }
 function renderMap(models){
   if(!map)return;
   busMarkers.forEach(function(m){m.remove();});
+  busMarkers=[];
   busMarkers=[];
   models.forEach(function(m){
     if(m.arrived&&m.old)return;
