@@ -70,6 +70,10 @@ td.tt{font-weight:700;font-variant-numeric:tabular-nums;width:64px}
 td.s{color:var(--muted);font-size:13px;text-align:right}
 .tag{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:1px 6px;background:var(--bus);color:#fff;margin-left:6px;vertical-align:1px}
 .tag.u{background:var(--soft);color:var(--muted)}
+.src{font-size:11px;font-weight:600;padding:1px 6px;border-radius:6px;vertical-align:1px;margin-left:6px}
+.src.r{background:#c9a227;color:#fff}
+.src.o{background:#2f46c9;color:#fff}
+.src.m{background:#5c564c;color:#fff}
 .more{display:block;width:100%;border:2px solid var(--line);background:none;color:var(--ink);font:600 15px system-ui;border-radius:12px;padding:10px;margin-top:8px;cursor:pointer}
 details{margin-top:8px}summary{cursor:pointer;color:var(--muted);font-size:14px}
 footer{margin-top:28px;font-size:13px;color:var(--muted)}
@@ -236,6 +240,14 @@ function busCard(m,myK){
   var meta=[];
   if(!m.arrived&&!(m.waiting&&m.delay<3))meta.push(lateTxt(m.delay));
   if(m.b.kmh!=null&&!m.old)meta.push(m.b.kmh+" km/h");
+  // Source badge: reclaim or official VTS
+  if(m.b && m.b.src){
+    var sClass = m.b.src==='reclaim'?'r':m.b.src==='official'?'o':'m';
+    var sText = m.b.src==='reclaim'?'Reclaim':m.b.src==='official'?'Official':'Mixed';
+    meta.push('<span class="src '+sClass+'">'+sText+'</span>');
+  }
+  // Return status after 8 PM IST
+  if(istMin()>=1200 && m.dir===1)meta.push('<span style="color:var(--late)">Returning</span>');
   meta.push((m.old?"GPS lost · last seen ":"updated ")+ago(m.age));
   return '<div class="card bus'+(m.arrived||m.passed||m.old?" dim":"")+'">'
     +'<div class="t">'+esc(m.trip.no)+'<small>'+esc(m.b.bus||"")+'</small></div><div class="eta">'+eta+'</div>'
@@ -303,7 +315,7 @@ function renderMap(models){
     var dimmed=m.dir!==state.dir||m.old;
     var icon=L.divIcon({className:"",iconSize:null,html:'<span class="bm'+(dimmed?" old":"")+'">'+(m.dir?"◀ ":"")+esc(m.trip.no)+(m.dir?"":" ▶")+'</span>'});
     L.marker([m.b.lat,m.b.lon],{icon:icon,zIndexOffset:dimmed?0:1000}).bindPopup(
-      "<b>"+esc(m.trip.no)+"</b> "+esc(m.b.bus||"")+"<br>to "+(m.dir?"Narsipatnam":"Chodavaram")+"<br>"+ago(m.age)
+      "<b>"+esc(m.trip.no)+"</b> "+esc(m.b.bus||"")+"<br>to "+(m.dir?"Narsipatnam":"Chodavaram")+"<br>"+ago(m.age)+(m.b&&m.b.src?" · "+m.b.src:"")
     ).addTo(busLayer);
   });
 }
