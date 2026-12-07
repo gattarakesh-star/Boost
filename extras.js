@@ -217,13 +217,15 @@
     '.review-form input,.review-form select,.review-form textarea{font:600 15px system-ui;color:var(--ink);background:var(--card);border:2px solid var(--line);border-radius:12px;padding:10px;width:100%}' +
     '.review-form textarea{min-height:84px;font-weight:400;resize:vertical}' +
     '.review-form button{border:0;border-radius:12px;padding:11px;background:var(--bus);color:#fff;font:700 15px system-ui;cursor:pointer}' +
-    '.rv-msg{font-size:13px;color:var(--muted);min-height:16px;margin:0}';
+    '.rv-msg{font-size:13px;color:var(--muted);min-height:16px;margin:0}' +
+    '.source-badge{margin-left:10px;padding:2px 8px;border-radius:10px;background:var(--soft);color:var(--muted);font-size:12px;border:1px solid var(--line);font-weight:600}' +
+    '.source-badge b{color:var(--ink)}';
   document.head.appendChild(css);
 
   var stat = document.getElementById("stat");
   var bar = document.createElement("div");
   bar.className = "social-stats";
-  bar.innerHTML = '<span>👥 <b id="liveViewers">…</b> live</span><span>👁 <b id="pageViews">…</b> views</span>';
+  bar.innerHTML = '<span>👥 <b id="liveViewers">…</b> live</span><span>👁 <b id="pageViews">…</b> views</span><span id="sourceBadge" class="source-badge" style="display:none">source: <b id="sourceVal">…</b></span>';
   if (stat && stat.parentNode) stat.parentNode.insertBefore(bar, stat.nextSibling);
 
   var newsBar = document.createElement("div");
@@ -267,6 +269,20 @@
     if (v) v.textContent = d.viewers == null ? "…" : d.viewers;
     if (p) p.textContent = d.views == null ? "…" : d.views;
     renderNews(d.news);
+    // Admin-only source tag: only show when admin is unlocked
+    var src = document.getElementById("sourceBadge");
+    var sv = document.getElementById("sourceVal");
+    var KEY = "nc.adminKey";
+    var isAdmin = false;
+    try { isAdmin = !!localStorage.getItem(KEY); } catch (e) {}
+    if (src && sv) {
+      if (isAdmin && d.source) {
+        sv.textContent = d.source;
+        src.style.display = "inline-block";
+      } else {
+        src.style.display = "none";
+      }
+    }
   }
 
   function esc(s) {
