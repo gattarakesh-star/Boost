@@ -306,7 +306,7 @@
 
   async function post(action, extra) {
     var village = "";
-    try { village = localStorage.getItem("nc.my") || ""; } catch (e) {}
+    try { village = localStorage.getItem("nc.my") || "244110"; } catch (e) { village = "244110"; }
     var body = Object.assign({ action: action, id: vid, village: village }, extra || {});
     var r = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     return r.json();
