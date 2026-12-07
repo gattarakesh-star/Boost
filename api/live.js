@@ -78,6 +78,7 @@ async function load() {
           kmh: typeof p.speed === 'number' ? Math.round(p.speed * 3.6) : null,
           bearing: typeof p.bearing === 'number' ? Math.round(p.bearing) : null,
           ts: Number(v.timestamp) || null,
+          src: 'reclaim'
         })
       }
       primary = { feedTime: Number(d.header && d.header.timestamp) || null, buses }
@@ -283,6 +284,7 @@ function busFromTrip(tripId, stops, feedTime) {
     kmh,
     bearing: Math.round(bearingDeg(curFrom, curNext.stop)),
     ts: feedTime,
+    src: 'official'
   }
 }
 
