@@ -3,7 +3,7 @@
 // Backup: official APSRTC VTS API (same backend the APSRTC Live Track app uses)
 //         queried per-trip for active services, only when the primary is empty.
 const FEED = 'https://maps.reclaim.city/apsrtc/rt/vehicle_positions.json'
-const FRESH_MS = 10000
+const FRESH_MS = 30000
 
 // Official APSRTC UTS-VTS API (used by apsrtclivetrack.com web app).
 const VTS_BASE = 'https://utsappapicached01.apsrtconline.in/uts-vts-api'
@@ -52,38 +52,53 @@ let cache = null
 let inflight = null
 
 async function load() {
-  const [primary, official] = await Promise.all([
-    (async function () {
-      try {
-        const res = await fetch(FEED, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(12000) })
-        if (!res.ok) throw new Error('feed ' + res.status)
-        const d = await res.json()
-        const buses = []
-        for (const e of d.entity || []) {
-          const v = e.vehicle
-          if (!v || !onRoute(v.trip)) continue
-          const p = v.position || {}
-          if (typeof p.latitude !== 'number' || typeof p.longitude !== 'number') continue
-          buses.push({
-            trip: v.trip.tripId,
-            date: v.trip.startDate || null,
-            bus: (v.vehicle && (v.vehicle.label || v.vehicle.licensePlate)) || null,
-            lat: p.latitude,
-            lon: p.longitude,
-            kmh: typeof p.speed === 'number' ? Math.round(p.speed * 3.6) : null,
-            bearing: typeof p.bearing === 'number' ? Math.round(p.bearing) : null,
-            ts: Number(v.timestamp) || null,
-          })
-        }
-        return { feedTime: Number(d.header && d.header.timestamp) || null, buses }
-      } catch (e) {
-        return { feedTime: null, buses: [] }
-      }
-    })(),
-    loadOfficial().catch(function () { return { feedTime: Math.floor(Date.now() / 1000), buses: [] } }),
-  ])
+  // Run reclaim + VTS in parallel. Return as soon as EITHER has data,
+  // so a slow reclaim timeout doesn't block official VTS buses.
+  let primary = { feedTime: null, buses: [] }
+  let official = { feedTime: Math.floor(Date.now() / 1000), buses: [] }
+  let done = 0
 
-  // Merge: reclaim.city primary + VTS-only buses. Dedupe by trip, prefer fresher.
+  const primaryP = (async function () {
+    try {
+      const res = await fetch(FEED, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(5000) })
+      if (!res.ok) throw new Error('feed ' + res.status)
+      const d = await res.json()
+      const buses = []
+      for (const e of d.entity || []) {
+        const v = e.vehicle
+        if (!v || !onRoute(v.trip)) continue
+        const p = v.position || {}
+        if (typeof p.latitude !== 'number' || typeof p.longitude !== 'number') continue
+        buses.push({
+          trip: v.trip.tripId,
+          date: v.trip.startDate || null,
+          bus: (v.vehicle && (v.vehicle.label || v.vehicle.licensePlate)) || null,
+          lat: p.latitude,
+          lon: p.longitude,
+          kmh: typeof p.speed === 'number' ? Math.round(p.speed * 3.6) : null,
+          bearing: typeof p.bearing === 'number' ? Math.round(p.bearing) : null,
+          ts: Number(v.timestamp) || null,
+        })
+      }
+      primary = { feedTime: Number(d.header && d.header.timestamp) || null, buses }
+    } catch (e) {}
+    done++
+  })()
+
+  const officialP = loadOfficial().then(function (r) { official = r }).catch(function () {})
+    .finally(function () { done++ })
+
+  // Wait up to 6s for at least one source, then give up waiting
+  await new Promise(function (resolve) {
+    var t = setTimeout(resolve, 6000)
+    var iv = setInterval(function () {
+      if (done >= 2 || primary.buses.length > 0 || official.buses.length > 0) {
+        clearTimeout(t); clearInterval(iv); resolve()
+      }
+    }, 200)
+  })
+
+  // Merge
   const seen = new Map()
   for (const b of primary.buses) seen.set(b.trip, b)
   for (const b of official.buses) {
@@ -178,7 +193,7 @@ async function fetchTripDoc(docId) {
     method: 'POST',
     headers: VTS_HEADERS,
     body: JSON.stringify({ docId }),
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(5000),
   })
   if (!res.ok) throw new Error('vts ' + res.status)
   const d = await res.json()
@@ -280,7 +295,7 @@ async function loadOfficial() {
     const ma=(hhmmToMin(ta[0])+hhmmToMin(ta[1]))/2
     const mb=(hhmmToMin(tb[0])+hhmmToMin(tb[1]))/2
     return Math.abs(ma-mins)-Math.abs(mb-mins)
-  }).slice(0, 30)
+  }).slice(0, 15)
   const feedTime = Math.floor(Date.now() / 1000)
 
   const results = await Promise.all(
