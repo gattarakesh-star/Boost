@@ -328,6 +328,9 @@
     fetch(API, { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (d) { renderNews(d.news); }).catch(function () {});
   });
 
+  // When admin unlocks (in either admin panel), re-render stats so the source badge appears.
+  window.addEventListener("nc-admin-unlocked", function () { refresh(); });
+
   // Last known numbers paint instantly while the first request is in flight.
   try {
     var cached = JSON.parse(sessionStorage.getItem("nc.stats") || "null");
@@ -443,6 +446,7 @@
         if (!r.ok) { window.alert("Wrong key."); return; }
         key = entered;
         localStorage.setItem(KEY, key);
+        window.dispatchEvent(new Event("nc-admin-unlocked"));
       } catch (e) { msg.textContent = "Could not verify key."; return; }
     }
     show(true);
@@ -691,6 +695,7 @@
         if (!r.ok) { window.alert("Wrong key."); return; }
         key = entered;
         localStorage.setItem(KEY, key);
+        window.dispatchEvent(new Event("nc-admin-unlocked"));
       } catch (e) { rows.innerHTML = '<p class="village-msg">Could not verify key.</p>'; return; }
     }
     body.hidden = false;
