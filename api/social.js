@@ -144,6 +144,13 @@ async function snapshot() {
       reviewList(),
       readNews(),
     ])
+    // Fetch live source (reclaim/official/merged) for admin source badge
+    var source = 'none'
+    try {
+      const lv = await fetch('https://boostgatta.vercel.app/api/live?cb=' + Date.now(), { cache: 'no-store' })
+      const lj = await lv.json()
+      source = lj.source || 'none'
+    } catch (e) {}
     const live = viewers.filter(function (v) { return Date.now() - Date.parse(v.ts) < TTL })
     const body = {
       views: vrows.length,
@@ -152,6 +159,7 @@ async function snapshot() {
       viewsByVillage: countBy(vrows, function (v) { return v.village }),
       liveByVillage: countBy(live, function (v) { return v.village }),
       news: news,
+      source: source,
     }
     snapCache = { at: Date.now(), body }
     return body
