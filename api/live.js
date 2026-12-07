@@ -99,12 +99,12 @@ async function load() {
     }, 200)
   })
 
-  // Merge
+  // Merge: reclaim always wins over official VTS for the same trip.
   const seen = new Map()
   for (const b of primary.buses) seen.set(b.trip, b)
   for (const b of official.buses) {
     const prev = seen.get(b.trip)
-    if (!prev || (Number(b.ts) || 0) > (Number(prev.ts) || 0)) seen.set(b.trip, b)
+    if (!prev) seen.set(b.trip, b)   // only add if reclaim does not already have it
   }
   const buses = Array.from(seen.values()).filter(function (b) {
     return b && !isStale(b.trip, b.lat, b.lon)
