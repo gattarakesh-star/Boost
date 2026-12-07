@@ -52,11 +52,9 @@ let cache = null
 let inflight = null
 
 async function load() {
-  // Run reclaim + VTS in parallel. Return as soon as EITHER has data,
-  // so a slow reclaim timeout doesn't block official VTS buses.
+  // Run reclaim + VTS in parallel, wait for both (max 6s overall).
   let primary = { feedTime: null, buses: [] }
   let official = { feedTime: Math.floor(Date.now() / 1000), buses: [] }
-  let done = 0
 
   const primaryP = (async function () {
     try {
@@ -83,21 +81,14 @@ async function load() {
       }
       primary = { feedTime: Number(d.header && d.header.timestamp) || null, buses }
     } catch (e) {}
-    done++
   })()
 
   const officialP = loadOfficial().then(function (r) { official = r }).catch(function () {})
-    .finally(function () { done++ })
 
-  // Wait up to 6s for at least one source, then give up waiting
-  await new Promise(function (resolve) {
-    var t = setTimeout(resolve, 6000)
-    var iv = setInterval(function () {
-      if (done >= 2 || primary.buses.length > 0 || official.buses.length > 0) {
-        clearTimeout(t); clearInterval(iv); resolve()
-      }
-    }, 200)
-  })
+  await Promise.race([
+    Promise.all([primaryP, officialP]),
+    new Promise(resolve => setTimeout(resolve, 6000))
+  ])
 
   // Merge: reclaim always wins over official VTS for the same trip.
   const seen = new Map()
