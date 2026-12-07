@@ -36,7 +36,7 @@ const VILLAGES = {
 
 function villageOf(raw) {
   const v = String(raw || '').trim()
-  if (!v) return 'Unknown'
+  if (!v) return 'Kothakota 👑'
   return VILLAGES[v] || v.slice(0, 40)
 }
 
