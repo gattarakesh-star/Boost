@@ -325,6 +325,7 @@ function status(ok,t){$("stat").className="stat "+(ok?"ok":"bad");$("msg").textC
 function load(){
   return fetch("/api/live",{cache:"no-store"}).then(function(r){if(!r.ok)throw new Error(r.status);return r.json()}).then(function(d){
     live=d.buses||[];feedTime=d.feedTime;lastOk=now();
+    try { sessionStorage.setItem("nc.liveBuses", JSON.stringify(live)); } catch (e) {}
     var fresh=feedTime?now()-feedTime:null;
     if(fresh!=null&&fresh>180)status(false,"Live feed is delayed (last update "+ago(fresh)+")");
     else status(true,"Live · updated "+(fresh!=null?ago(fresh):"just now"));
@@ -413,6 +414,11 @@ Promise.all([
   return data;
 }).then(function (data) {
   R = data; R.trips.forEach(function (t) { tripById[t.id] = t });
+  // Restore cached buses for instant display
+  try {
+    var cachedBuses = JSON.parse(sessionStorage.getItem("nc.liveBuses") || "null");
+    if (cachedBuses && cachedBuses.length) live = cachedBuses;
+  } catch (e) {}
   buildGeo(); renderStopSelect(); initMap(); render(); load(); schedule();
 }).catch(function () { status(false, "Could not load route data. Please reload.") });
 })();
