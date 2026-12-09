@@ -331,7 +331,9 @@
   // When admin unlocks (in either admin panel), re-render stats so the source badge appears.
   window.addEventListener("nc-admin-unlocked", function () { refresh(); });
 
-  // Last known numbers paint instantly while the first request is in flight.
+  // Always render stats immediately so flash news bar shows correctly from the start
+  renderStats({ views: 0, viewers: 0, reviews: [], news: { text: '', ts: 0, on: true } });
+  // Then override with cached data if available
   try {
     var cached = JSON.parse(sessionStorage.getItem("nc.stats") || "null");
     if (cached) renderStats(cached);
