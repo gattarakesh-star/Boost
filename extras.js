@@ -333,10 +333,16 @@
 
   // Always render stats immediately so flash news bar shows correctly from the start
   renderStats({ views: 0, viewers: 0, reviews: [], news: { text: '', ts: 0, on: true } });
-  // Then override with cached data if available
+  // Then override views/viewers with cached data if available, but keep flash news bar visible on load
   try {
     var cached = JSON.parse(sessionStorage.getItem("nc.stats") || "null");
-    if (cached) renderStats(cached);
+    if (cached) {
+      var cv = document.getElementById("liveViewers");
+      var cp = document.getElementById("pageViews");
+      if (cv) cv.textContent = cached.viewers == null ? "…" : cached.viewers;
+      if (cp) cp.textContent = cached.views == null ? "…" : cached.views;
+      renderNews({ text: '', ts: 0, on: true });  // Ensure flash bar is visible on page load
+    }
   } catch (e) {}
 
   // Always announce a view on load; the server dedupes one view per browser per IST day.
