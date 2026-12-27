@@ -442,6 +442,13 @@ Promise.all([
           renderStopSelect();
           render();
         }
+        // If nearest stop is Chodavaram (depot end), show buses towards Chodavaram only
+        if (nearest.id === '225902') {
+          state.dir = 0;
+          localStorage.setItem("nc.dir", state.dir);
+          renderStopSelect();
+          render();
+        }
       }
     }, function () {}, { enableHighAccuracy: false, timeout: 8000 });
   }
