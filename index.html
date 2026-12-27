@@ -435,6 +435,13 @@ Promise.all([
         localStorage.setItem("nc.my", state.my);
         var sel = $("stop");
         if (sel) sel.value = state.my;
+        // If nearest stop is Narsipatnam (depot end), show buses towards Narsipatnam only
+        if (nearest.id === '10341') {
+          state.dir = 1;
+          localStorage.setItem("nc.dir", state.dir);
+          renderStopSelect();
+          render();
+        }
       }
     }, function () {}, { enableHighAccuracy: false, timeout: 8000 });
   }
