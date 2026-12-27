@@ -419,7 +419,25 @@ Promise.all([
     var cachedBuses = JSON.parse(sessionStorage.getItem("nc.liveBuses") || "null");
     if (cachedBuses && cachedBuses.length) live = cachedBuses;
   } catch (e) {}
-  buildGeo(); renderStopSelect(); initMap(); render(); load(); schedule();
+  buildGeo(); renderStopSelect();
+  // Ask user for location to auto-select nearest boarding point
+  if ("geolocation" in navigator) {
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      var uLat = pos.coords.latitude, uLon = pos.coords.longitude;
+      var nearest = null, nearestDist = Infinity;
+      R.stops.forEach(function (s) {
+        var d = Math.hypot((uLat - s.lat) * 111, (uLon - s.lon) * 111 * Math.cos(uLat * Math.PI / 180));
+        if (d < nearestDist) { nearestDist = d; nearest = s; }
+      });
+      if (nearest && nearestDist < 50) {
+        state.my = nearest.id;
+        localStorage.setItem("nc.my", state.my);
+        var sel = $("stop");
+        if (sel) sel.value = state.my;
+      }
+    }, function () {}, { enableHighAccuracy: false, timeout: 8000 });
+  }
+  initMap(); render(); load(); schedule();
 }).catch(function () { status(false, "Could not load route data. Please reload.") });
 })();
 </script>
