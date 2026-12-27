@@ -246,8 +246,9 @@ function busCard(m,myK){
     var sText = m.b.src==='reclaim'?'Reclaim':m.b.src==='official'?'Official':'Mixed';
     meta.push('<span class="src '+sClass+'">'+sText+'</span>');
   }
-  // Return status after 8 PM IST
-  if(istMin()>=1200 && m.dir===1)meta.push('<span style="color:var(--late)">Returning</span>');
+  // Return status after 9 PM IST — depot is at Narsipatnam, so buses heading
+  // to Narsipatnam end their day there and will not return to Chodavaram
+  if(istMin()>=1260 && m.dir===1)meta.push('<span style="color:var(--late)">Ends at Narsipatnam depot · no return tonight</span>');
   meta.push((m.old?"GPS lost · last seen ":"updated ")+ago(m.age));
   return '<div class="card bus'+(m.arrived||m.passed||m.old?" dim":"")+'">'
     +'<div class="t">'+esc(m.trip.no)+'<small>'+esc(m.b.bus||"")+'</small></div><div class="eta">'+eta+'</div>'
@@ -288,7 +289,7 @@ function renderTimetable(mine,myK){
     else s="";
     return '<tr class="'+(r.gone?"dim":"")+'"><td class="tt">'+clockM(r.m).replace(" ","&nbsp;")+'</td><td>'+esc(r.t.no)
       +(r.lm?'<span class="tag">LIVE</span>':"")+(r.t.type!=="PALLEVELUGU"?'<span class="tag u">'+esc(title(r.t.type))+'</span>':"")
-      +'</td><td class="s">'+s+'</td></tr>';
+      +'</td><td class="s">'+s+(istMin()>=1260 && r.t.dir===1?' <span style="color:var(--late)">Ends at Narsipatnam depot · no return tonight</span>':"")+'</td></tr>';
   }).join(""):'<tr><td class="empty">No more scheduled buses today from this stop. First bus tomorrow: '+(rows[0]?clockM(rows[0].m):"–")+'</td></tr>';
   $("more").textContent=showAll?"Show upcoming only":"Show full day ("+rows.length+" buses)";
 }
