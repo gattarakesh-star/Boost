@@ -317,7 +317,10 @@
     if (!d) return;
     renderStats(d);
     if (Array.isArray(d.reviews)) renderReviews(d.reviews);
-    try { sessionStorage.setItem("nc.stats", JSON.stringify({ views: d.views, viewers: d.viewers, news: d.news })); } catch (e) {}
+    try {
+      sessionStorage.setItem("nc.stats", JSON.stringify({ views: d.views, viewers: d.viewers, news: d.news }));
+      if (d.news) localStorage.setItem("nc.news", JSON.stringify(d.news));
+    } catch (e) {}
   }
 
   async function refresh() {
@@ -332,9 +335,11 @@
   // When admin unlocks (in either admin panel), re-render stats so the source badge appears.
   window.addEventListener("nc-admin-unlocked", function () { refresh(); });
 
-  // Always render stats immediately so flash news bar shows correctly from the start
-  renderStats({ views: 0, viewers: 0, reviews: [], news: { text: '', ts: 0, on: true } });
-  // Then override views/viewers with cached data if available, but keep flash news bar visible on load
+  // Paint the flash news bar immediately from the last saved news, or the default bar.
+  var cachedNews = null;
+  try { cachedNews = JSON.parse(localStorage.getItem("nc.news") || "null"); } catch (e) {}
+  renderStats({ views: 0, viewers: 0, reviews: [], news: cachedNews || { text: '', ts: 0, on: true } });
+  // Then override views/viewers with cached stats if available (news stays as painted above).
   try {
     var cached = JSON.parse(sessionStorage.getItem("nc.stats") || "null");
     if (cached) {
@@ -342,7 +347,6 @@
       var cp = document.getElementById("pageViews");
       if (cv) cv.textContent = cached.viewers == null ? "…" : cached.viewers;
       if (cp) cp.textContent = cached.views == null ? "…" : cached.views;
-      renderNews({ text: '', ts: 0, on: true });  // Ensure flash bar is visible on page load
     }
   } catch (e) {}
 
@@ -507,16 +511,17 @@
   var a = document.createElement("audio");
   a.src = SRC;
   a.loop = true;
-  a.autoplay = true;
-  a.preload = "auto";
+  a.autoplay = false;
+  a.preload = "none";
   a.volume = 0.6;
   document.body.appendChild(a);
 
   var css = document.createElement("style");
   css.textContent =
     '.music-btn{position:fixed;right:14px;bottom:18px;z-index:10000;width:46px;height:46px;' +
-    'border:0;border-radius:50%;background:var(--bus,#2f46c9);color:#fff;font-size:20px;' +
+    'border:2px solid rgba(0,0,0,.18);border-radius:50%;background:#fff;color:#000;font-size:20px;' +
     'box-shadow:0 4px 14px rgba(0,0,0,.3);cursor:pointer;display:flex;align-items:center;justify-content:center}' +
+    '.music-btn .micon{display:block;line-height:1;filter:grayscale(1) brightness(0)}' +
     '.music-tip{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);z-index:10000;' +
     'background:var(--card,#fff);color:var(--ink,#222);border:2px solid var(--line,#ddd);' +
     'border-radius:999px;padding:9px 16px;font:700 14px system-ui;white-space:nowrap;' +
@@ -538,10 +543,8 @@
   function showTip(v) { tip.hidden = !v; }
 
   function paint() {
-    if (state === "off") btn.textContent = "🔇";
-    else if (a.paused) btn.textContent = "🎵";
-    else if (a.muted) btn.textContent = "🔈";
-    else btn.textContent = "🎶";
+    var icon = state === "off" ? "🔇" : a.muted && !a.paused ? "🔈" : "🎶";
+    btn.innerHTML = '<span class="micon" aria-hidden="true">' + icon + '</span>';
   }
 
   function attempt(mute) {
@@ -564,8 +567,10 @@
     showTip(state === "on" && (!ok || a.muted));
   }
 
-  if (state === "on") attempt(false).then(afterStart);
-  else { a.paused = true; showTip(false); paint(); }
+  // Don't fetch/play the 1.5 MB song during page load; the first tap starts it.
+  if (state === "on") showTip(true);
+  else { a.paused = true; showTip(false); }
+  paint();
 
   function removeKick() {
     document.removeEventListener("pointerdown", kick, true);
