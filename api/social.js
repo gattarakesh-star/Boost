@@ -130,7 +130,14 @@ function countBy(list, getter) {
 
 let snapCache = null
 let snapInflight = null
-function clearSnap() { snapCache = null }
+let newsCache = null
+function clearSnap() { snapCache = null; newsCache = null }
+async function readNewsFast() {
+  if (newsCache && Date.now() - newsCache.at < 5000) return newsCache.body
+  const body = await readNews()
+  newsCache = { at: Date.now(), body: body }
+  return body
+}
 
 async function snapshot() {
   if (snapCache && Date.now() - snapCache.at < 10000) return snapCache.body
@@ -142,7 +149,7 @@ async function snapshot() {
       getRows('nc_views?select=village&day=eq.' + day),
       getRows('nc_viewers?select=village,ts&ts=gte.' + encodeURIComponent(since)),
       reviewList(),
-      readNews(),
+      readNewsFast(),
     ])
     // Fetch live source (reclaim/official/merged) for admin source badge
     var source = 'none'
@@ -171,7 +178,7 @@ export async function GET(request) {
   try {
     const type = new URL(request.url).searchParams.get('type') || 'all'
     if (type === 'news') {
-      return json({ news: await readNews() })
+      return json({ news: await readNewsFast() })
     }
     if (type === 'reviews') {
       const [list, news] = await Promise.all([reviewList(), readNews()])
