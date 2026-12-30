@@ -190,7 +190,43 @@
     vid = localStorage.getItem("nc.vid");
     if (!vid) { vid = Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem("nc.vid", vid); }
   } catch (e) { vid = "anon-" + Math.random().toString(36).slice(2); }
-  var today = new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+
+  // Stable fingerprint (hashed locally) so incognito/private sessions dedupe with the normal browser.
+  function fpHash(str) {
+    var h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    for (var i = 0, ch; i < str.length; i++) {
+      ch = str.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 2654435761);
+      h2 = Math.imul(h2 ^ ch, 1597334677);
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36);
+  }
+  function deviceFp() {
+    try {
+      var sig = "";
+      try {
+        var c = document.createElement("canvas"), ctx = c.getContext("2d");
+        if (ctx) {
+          c.width = 220; c.height = 40;
+          ctx.textBaseline = "top"; ctx.font = "14px Arial";
+          ctx.fillStyle = "#f60"; ctx.fillRect(0, 0, 110, 20);
+          ctx.fillStyle = "#069"; ctx.fillText("Narsipatnam-Chodavaram-bus", 2, 16);
+          sig = c.toDataURL();
+        }
+      } catch (e) {}
+      var parts = [
+        navigator.userAgent || "", navigator.language || "", (navigator.languages || []).join(","),
+        screen.width + "x" + screen.height, screen.colorDepth || "", window.devicePixelRatio || 1,
+        new Date().getTimezoneOffset(), (Intl.DateTimeFormat().resolvedOptions().timeZone || ""),
+        navigator.hardwareConcurrency || "", navigator.deviceMemory || "", navigator.platform || "",
+        navigator.maxTouchPoints || 0, sig
+      ];
+      return fpHash(parts.join("|"));
+    } catch (e) { return ""; }
+  }
+  var fp = deviceFp();
 
   var css = document.createElement("style");
   css.textContent =
@@ -308,7 +344,7 @@
   async function post(action, extra) {
     var village = "";
     try { village = localStorage.getItem("nc.my") || "244110"; } catch (e) { village = "244110"; }
-    var body = Object.assign({ action: action, id: vid, village: village }, extra || {});
+    var body = Object.assign({ action: action, id: vid, fp: fp, village: village }, extra || {});
     var r = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     return r.json();
   }
@@ -319,26 +355,36 @@
     if (Array.isArray(d.reviews)) renderReviews(d.reviews);
     try {
       sessionStorage.setItem("nc.stats", JSON.stringify({ views: d.views, viewers: d.viewers, news: d.news }));
-      if (d.news) localStorage.setItem("nc.news", JSON.stringify(d.news));
     } catch (e) {}
+    if (d.news) storeNews(d.news);
   }
 
   async function refresh() {
     try { apply(await fetch(API, { cache: "no-store" }).then(function (r) { return r.json(); })); } catch (e) {}
   }
 
+  function storeNews(n) {
+    if (!n || typeof n !== "object") return;
+    try { localStorage.setItem("nc.news", JSON.stringify(n)); } catch (e) {}
+  }
+  function updateNews(n) {
+    if (!n) return;
+    renderNews(n);
+    storeNews(n);
+  }
+
   // The admin editor announces changes here so the bar updates without a reload.
   window.addEventListener("nc-news", function () {
-    fetch(API, { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (d) { renderNews(d.news); }).catch(function () {});
+    fetch(API + "?type=news", { cache: "no-store" }).then(function (r) { return r.json(); }).then(function (d) { updateNews(d.news); }).catch(function () {});
   });
 
   // When admin unlocks (in either admin panel), re-render stats so the source badge appears.
   window.addEventListener("nc-admin-unlocked", function () { refresh(); });
 
-  // Paint the flash news bar immediately from the last saved news, or the default bar.
+  // Paint the flash news bar immediately from the last saved news, or a loading bar.
   var cachedNews = null;
   try { cachedNews = JSON.parse(localStorage.getItem("nc.news") || "null"); } catch (e) {}
-  renderStats({ views: 0, viewers: 0, reviews: [], news: cachedNews || { text: '', ts: 0, on: true } });
+  renderStats({ views: 0, viewers: 0, reviews: [], news: cachedNews || { text: 'Loading flash news…', ts: 0, on: true } });
   // Then override views/viewers with cached stats if available (news stays as painted above).
   try {
     var cached = JSON.parse(sessionStorage.getItem("nc.stats") || "null");
@@ -349,6 +395,16 @@
       if (cp) cp.textContent = cached.views == null ? "…" : cached.views;
     }
   } catch (e) {}
+
+  // News comes from the tiny endpoint started early in <head>, not the slow full snapshot.
+  var newsPromise = window.__ncNewsP || fetch(API + "?type=news", { cache: "no-store" })
+    .then(function (r) { return r.json(); })
+    .then(function (d) { return d && d.news ? d.news : null; })
+    .catch(function () { return null; });
+  Promise.resolve(newsPromise).then(function (n) {
+    if (n) updateNews(n);
+    else if (!cachedNews) renderNews({ text: "", ts: 0, on: true });
+  });
 
   // Always announce a view on load; the server dedupes one view per browser per IST day.
   // The POST itself returns stats + reviews + news, so no second GET is needed.
