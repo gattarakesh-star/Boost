@@ -170,6 +170,9 @@ async function snapshot() {
 export async function GET(request) {
   try {
     const type = new URL(request.url).searchParams.get('type') || 'all'
+    if (type === 'news') {
+      return json({ news: await readNews() })
+    }
     if (type === 'reviews') {
       const [list, news] = await Promise.all([reviewList(), readNews()])
       return json({ reviews: list, news: news })
@@ -190,18 +193,21 @@ export async function POST(request) {
     if (body.action === 'view' || body.action === 'ping') {
       const id = String(body.id || '').slice(0, 80)
       if (!id) return json({ error: 'missing id' }, 400)
+      const fp = String(body.fp || '').replace(/[^a-z0-9]/gi, '').slice(0, 48)
+      // Stable device fingerprint dedupes private/incognito sessions with the normal browser.
+      const personId = fp ? 'fp-' + fp : id
       const village = villageOf(body.village)
       if (body.action === 'view') {
         await sb('nc_views?on_conflict=vid,day', {
           method: 'POST',
           headers: { Prefer: 'resolution=ignore-duplicates' },
-          body: JSON.stringify({ vid: id, day: dayIST(), village: village }),
+          body: JSON.stringify({ vid: personId, day: dayIST(), village: village }),
         })
       }
       await sb('nc_viewers?on_conflict=vid', {
         method: 'POST',
         headers: { Prefer: 'resolution=merge-duplicates' },
-        body: JSON.stringify({ vid: id, village: village, ts: new Date().toISOString() }),
+        body: JSON.stringify({ vid: personId, village: village, ts: new Date().toISOString() }),
       })
       return json(await snapshot())
     }
