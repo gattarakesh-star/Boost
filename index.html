@@ -6,6 +6,13 @@
 <title>Narsipatnam ⇄ Chodavaram · Live APSRTC buses</title>
 <meta name="description" content="Live APSRTC bus tracking between Narsipatnam and Chodavaram: where each bus is now, when it reaches your stop, and the full day's timetable.">
 <meta name="theme-color" content="#0f5c40">
+<script>
+// Start the tiny flash-news request immediately, before Leaflet/route data load.
+window.__ncNewsP = fetch("/api/social?type=news", { cache: "no-store" })
+  .then(function (r) { return r.ok ? r.json() : null; })
+  .then(function (d) { return d && d.news ? d.news : null; })
+  .catch(function () { return null; });
+</script>
 <link rel="stylesheet" href="/leaflet.css">
 <style>
 :root{--bg:#eef2ee;--ink:#11241c;--muted:#5d6e66;--line:#c9d4cd;--card:#fff;--soft:#f5f8f6;--accent:#f2a900;--bus:#0f7a52;--late:#b4480c;--bad:#c62828;color-scheme:light}
